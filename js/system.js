@@ -650,10 +650,16 @@ export function createSystem(canvas, ui, opts = {}) {
     step(0)
   }
 
-  function paintWarpFrame() {
+  function paintWarpFrame(galaxyCamera, anchor) {
     state.phi = SYSTEM_LAYOUT.phiFor(camera.aspect)
-    updateCamera()
-    updateDOM()
+    if (galaxyCamera) {
+      camera.position.copy(galaxyCamera.position).sub(anchor).divideScalar(SYSTEM_LAYOUT.scale)
+      camera.quaternion.copy(galaxyCamera.quaternion)
+      camera.fov = galaxyCamera.fov
+      camera.updateProjectionMatrix()
+    } else {
+      updateCamera()
+    }
     renderer.render(scene, camera)
   }
 

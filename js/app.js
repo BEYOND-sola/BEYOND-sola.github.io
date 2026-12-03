@@ -114,11 +114,11 @@ async function enterSolarSystem() {
   try {
     const s = ensureSystem()
     s.prepareWarp()
-    const paint = (blend, redraw) => {
-      if (redraw) s.paintWarpFrame()
+    const paint = (blend, camera, anchor) => {
+      s.paintWarpFrame(camera, anchor)
       el.stageBlur.style.opacity = String(blend)
     }
-    if (motionPreference.matches) paint(1, true)
+    if (motionPreference.matches) paint(1)
     else if (!await ensureGalaxy().warpToSystem(paint)) return
     fromWarp = true
   } catch { /* 动画失败也要能进去 */ }

@@ -9,8 +9,7 @@ import { SYSTEM_LAYOUT, bodyRadius } from './system.js'
 
 const TAU = Math.PI * 2
 const K = SYSTEM_LAYOUT.scale
-const WARP_MS = 3200
-const LANDING = 0.85
+const WARP_MS = 3600
 const clamp01 = (v) => Math.min(1, Math.max(0, v))
 function easeBetween(start, end, value) {
   const t = clamp01((value - start) / (end - start))
@@ -55,6 +54,9 @@ const VERT = /* glsl */ `
     float p = clamp((uProgress - aDelay * 0.26) / 0.74, 0.0, 1.0);
     p = p * p * (3.0 - 2.0 * p);
     vec3 pos = mix(position, aTarget, p);
+    // 沿盘面轻微弯曲，起点和轨道落点保持精确。
+    vec2 travel = aTarget.xz - position.xz;
+    pos.xz += vec2(-travel.y, travel.x) * (0.56 * p * (1.0 - p));
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
     float size = aSize * mix(1.0, 0.82, p) * uScale / max(0.6, -mv.z);
@@ -470,7 +472,6 @@ export function createGalaxy(canvas, opts = {}) {
   const v3 = new THREE.Vector3()
   let warp = null
   let roll = 0
-  let viewport = 0
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth
@@ -485,7 +486,6 @@ export function createGalaxy(canvas, opts = {}) {
     mat.uniforms.uScale.value = 3.3 * scale
     bgMat.uniforms.uScale.value = 2.4 * scale
     dustMat.uniforms.uScale.value = 3.3 * scale
-    viewport++
   }
 
   function update(dt) {
@@ -540,7 +540,7 @@ export function createGalaxy(canvas, opts = {}) {
     if (warp) {
       if (!warp.finished) {
         try {
-          animateWarp(now, dt)
+          animateWarp(now)
         } catch (error) {
           warp.finished = true
           warp.reject(error)
@@ -589,7 +589,6 @@ export function createGalaxy(canvas, opts = {}) {
     return new Promise((resolve, reject) => {
       warp = {
         resolve, reject, paintSystem, start: performance.now(), finished: false,
-        viewport: -1, landed: false, blendTime: 0,
         direction: offset.clone().normalize(),
         distance: offset.length(),
         aim: lookBase.clone().sub(liveAnchor),
@@ -604,35 +603,11 @@ export function createGalaxy(canvas, opts = {}) {
     })
   }
 
-  function animateWarp(now, dt) {
-    const u = Math.min(LANDING, (now - warp.start) / WARP_MS)
-    const redraw = warp.viewport !== viewport
-    if (!warp.landed || redraw) {
-      drawWarpFrame(u)
-      warp.viewport = viewport
-      if (u < LANDING) return
-    }
-    if (!warp.landed) {
-      warp.paintSystem(0, true)
-      warp.landed = true
-      return
-    }
-
-    // 对齐后只混合两张静止画面。限制单帧步长，避免卡顿时跳过整个交接。
-    warp.blendTime += dt * 1000
-    const blend = easeBetween(0, WARP_MS * (1 - LANDING), warp.blendTime)
-    warp.paintSystem(blend, redraw)
-    if (blend === 1) {
-      warp.finished = true
-      warp.resolve(true)
-    }
-  }
-
-  function drawWarpFrame(u) {
-    const approach = easeBetween(0, 0.39, u)
-    const reveal = easeBetween(0.39, LANDING, u)
-    const pan = easeBetween(0.31, LANDING, u)
-    const level = 1 - easeBetween(0.05, 0.79, u)
+  function animateWarp(now) {
+    const u = clamp01((now - warp.start) / WARP_MS)
+    const travel = (1 - Math.cos(Math.PI * u)) * 0.5
+    const reveal = easeBetween(0.48, 1, u)
+    const level = 1 - easeBetween(0.04, 0.66, u)
     world.rotation.y = warp.yaw * level
     world.rotation.z = warp.tilt * level
     world.updateMatrixWorld()
@@ -640,26 +615,30 @@ export function createGalaxy(canvas, opts = {}) {
 
     const dist = SYSTEM_LAYOUT.fit(camera.aspect) * K
     const phi = SYSTEM_LAYOUT.phiFor(camera.aspect)
-    const nearest = Math.max(0.68, warp.distance * 0.36, dist * 0.23)
-    const distance = THREE.MathUtils.lerp(warp.distance, nearest, approach) * Math.pow(dist / nearest, reveal)
+    // 在对数距离上取二次贝塞尔曲线。最近点处仍在转向，推进和拉远自然衔接。
+    const control = Math.min(warp.distance, dist) * 0.18
+    const remaining = 1 - travel
+    const distance = Math.exp(remaining * remaining * Math.log(warp.distance)
+      + 2 * remaining * travel * Math.log(control) + travel * travel * Math.log(dist))
     SYSTEM_LAYOUT.cameraOffset(endDirection, 1, phi)
-    camera.position.copy(warp.direction).lerp(endDirection, pan).normalize()
+    camera.position.copy(warp.direction).lerp(endDirection, travel).normalize()
+      .applyAxisAngle(camera.up, 0.16 * Math.sin(Math.PI * travel))
       .multiplyScalar(distance).add(liveAnchor)
     const center = easeBetween(0, 0.36, u)
     lookAt.copy(liveAnchor).addScaledVector(warp.aim, 1 - center)
     lookAt.y += SYSTEM_LAYOUT.lookY(dist) * reveal
     camera.lookAt(lookAt)
     camera.rotateZ(warp.roll * (1 - center))
-    camera.fov = THREE.MathUtils.lerp(warp.fov, SYSTEM_LAYOUT.fov, pan)
+    camera.fov = THREE.MathUtils.lerp(warp.fov, SYSTEM_LAYOUT.fov, travel)
     camera.updateProjectionMatrix()
 
-    const morph = easeBetween(0.29, LANDING, u)
+    const morph = easeBetween(0.24, 0.78, u)
     const fade = easeBetween(0.18, 0.71, u)
     setProgress(morph)
     mat.uniforms.uFocus.value = easeBetween(0.04, 0.3, u)
     dustMat.uniforms.uFocus.value = mat.uniforms.uFocus.value
     dustMat.uniforms.uFade.value = fade
-    bgMat.uniforms.uFade.value = 0.65 * easeBetween(0.28, LANDING, u)
+    bgMat.uniforms.uFade.value = 0.65 * easeBetween(0.28, 0.83, u)
     coreSprite.material.opacity = warp.core * (1 - fade)
     halo.material.opacity = 0.2 * (1 - fade)
     for (const m of mists) m.sprite.material.opacity = m.baseOpacity * (1 - fade)
@@ -669,6 +648,12 @@ export function createGalaxy(canvas, opts = {}) {
     flare.scale.setScalar(sunR * (6 + 6 * morph))
 
     renderer.render(scene, camera)
+    const blend = easeBetween(0.68, 1, u)
+    if (blend > 0) warp.paintSystem(blend, camera, liveAnchor)
+    if (u === 1) {
+      warp.finished = true
+      warp.resolve(true)
+    }
   }
 
   function cancelWarp() {
