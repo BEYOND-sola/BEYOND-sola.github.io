@@ -114,8 +114,8 @@ async function enterSolarSystem() {
   try {
     const s = ensureSystem()
     s.prepareWarp()
-    const paint = (blend, camera, anchor) => {
-      s.paintWarpFrame(camera, anchor)
+    const paint = (blend, camera, time) => {
+      s.paintWarpFrame(camera, time)
       el.stageBlur.style.opacity = String(blend)
     }
     if (motionPreference.matches) paint(1)

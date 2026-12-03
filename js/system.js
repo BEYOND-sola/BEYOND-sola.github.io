@@ -1,6 +1,7 @@
 // 太阳系。轨道与半径都做过对数压缩——真实比例下，水星只是一个点，海王星在屏幕外。
 import * as THREE from '../assets/vendor/three.module.js'
 import { BODIES, BY_ID } from './bodies.js'
+import { SUN_BIRTH, planetBirth, GROWTH } from './formation.js'
 
 const TAU = Math.PI * 2
 const DEG = Math.PI / 180
@@ -158,7 +159,9 @@ export function createSystem(canvas, ui, opts = {}) {
   const sunMat = new THREE.MeshBasicMaterial({ map: texture(TEX.sun), color: 0xfff2d8 })
   const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 64, 44), sunMat)
   sunMesh.userData.id = 'sun'
-  scene.add(sunMesh)
+  const sunGroup = new THREE.Group()
+  scene.add(sunGroup)
+  sunGroup.add(sunMesh)
 
   const coronaTex = radialTexture([
     [0, 'rgba(255,252,240,1)'],
@@ -173,7 +176,7 @@ export function createSystem(canvas, ui, opts = {}) {
       transparent: true, opacity: [0.85, 0.42, 0.16, 0.07][i],
     }))
     sp.scale.setScalar(SUN_R * mult)
-    scene.add(sp)
+    sunGroup.add(sp)
     return sp
   })
 
@@ -313,9 +316,12 @@ export function createSystem(canvas, ui, opts = {}) {
       depthWrite: false, blending: THREE.AdditiveBlending,
     })
     scene.add(new THREE.Points(g, m))
+    return { material: m, opacity: alpha }
   }
-  belt(mobile ? 1800 : 4000, 2.06, 3.32, 0.45, 0xa89a86, 0.07, 0.42)
-  belt(mobile ? 1400 : 3000, 30, 48, 1.6, 0x7d8ba3, 0.11, 0.30)
+  const belts = [
+    belt(mobile ? 1800 : 4000, 2.06, 3.32, 0.45, 0xa89a86, 0.07, 0.42),
+    belt(mobile ? 1400 : 3000, 30, 48, 1.6, 0x7d8ba3, 0.11, 0.30),
+  ]
 
   // ── 状态 ────────────────────────────────────────────────────────────────
   const state = {
@@ -618,6 +624,7 @@ export function createSystem(canvas, ui, opts = {}) {
 
   function start(prepared = false) {
     if (state.running) return
+    if (forming) showFormation(1)
     state.running = true
     if (!prepared) resize()
     last = performance.now()
@@ -650,10 +657,27 @@ export function createSystem(canvas, ui, opts = {}) {
     step(0)
   }
 
-  function paintWarpFrame(galaxyCamera, anchor) {
+  let forming = false
+  function showFormation(time) {
+    forming = time < 1
+    const solarGrowth = THREE.MathUtils.smoothstep(time, SUN_BIRTH, SUN_BIRTH + GROWTH)
+    sunGroup.visible = solarGrowth > 0
+    sunGroup.scale.setScalar(solarGrowth)
+    bodies.forEach((body, index) => {
+      const start = planetBirth(index)
+      const growth = THREE.MathUtils.smoothstep(time, start, start + GROWTH)
+      body.holder.visible = growth > 0
+      body.tilt.scale.setScalar(growth)
+      body.orbit.m.opacity = .15 * growth
+    })
+    for (const belt of belts) belt.material.opacity = belt.opacity * THREE.MathUtils.smoothstep(time, .83, 1)
+  }
+
+  function paintWarpFrame(galaxyCamera, time = 1) {
+    showFormation(time)
     state.phi = SYSTEM_LAYOUT.phiFor(camera.aspect)
     if (galaxyCamera) {
-      camera.position.copy(galaxyCamera.position).sub(anchor).divideScalar(SYSTEM_LAYOUT.scale)
+      camera.position.copy(galaxyCamera.position).divideScalar(SYSTEM_LAYOUT.scale)
       camera.quaternion.copy(galaxyCamera.quaternion)
       camera.fov = galaxyCamera.fov
       camera.updateProjectionMatrix()

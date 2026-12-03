@@ -86,7 +86,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 body[data-route="system"] .stage__blur { pointer-events: auto; }
 .stage__blur.is-on { opacity: 1; }
-body.is-warping .stage__blur,
 body[data-route="system"] .stage__blur { background-color: var(--void); }
 body.is-warping .stage__blur,
 .stage__blur.is-arriving { transition: none; }
