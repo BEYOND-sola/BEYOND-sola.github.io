@@ -2,9 +2,8 @@
 // 太阳系是其中一颗会闪的、几乎看不见的星。
 // 转场围绕银心展开，旋臂坍塌后形成吸积盘和原行星。
 import * as THREE from '../assets/vendor/three.module.js'
-import { accretionDisk, accretingFragments, SUN_BIRTH, planetBirth } from './formation.js'
-import { BODIES } from './bodies.js'
-import { SYSTEM_LAYOUT, bodyRadius } from './system.js'
+import { FIRST_LIGHT } from './formation.js'
+import { SYSTEM_LAYOUT } from './system.js'
 
 const TAU = Math.PI * 2
 const K = SYSTEM_LAYOUT.scale
@@ -42,60 +41,23 @@ const VERT = /* glsl */ `
   attribute float aSize;
   attribute vec3 aColor;
   attribute float aAlpha;
-  attribute vec3 aTarget;
-  attribute float aDelay;
   uniform float uScale;
   uniform float uProgress;
   uniform float uFocus;
   varying vec3 vColor;
   varying float vAlpha;
-  #ifdef FORMATION
-  attribute float aBirth;
-  vec2 turn(vec2 v, float a) {
-    return mat2(cos(a), sin(a), -sin(a), cos(a)) * v;
-  }
-  #endif
   void main() {
     float t = uProgress;
     float collapse = smoothstep(.12, .34, t);
-    vec3 pos = position * mix(1.0, .019, collapse);
-    float alpha = 1.0;
-    vec3 color = aColor;
-    #ifdef FORMATION
-    if (t > 0.0) {
-      float seed = aDelay;
-      float eject = smoothstep(.33, .52 + .035*seed, t);
-      float spin = 2.0*collapse*(1.0-length(position.xz));
-      pos.xz = turn(pos.xz, spin);
-      // 爆发后物质先铺成一张有厚度的盘，再绕各自的质心聚集。
-      float angle = 6.283185*seed + 2.8*length(position.xz);
-      float radius = .12 + .99*sqrt(fract(seed*97.13));
-      float endRadius = length(aTarget.xz);
-      float endAngle = atan(aTarget.z, aTarget.x);
-      float delta = atan(sin(endAngle-angle), cos(endAngle-angle));
-      float gatherEnd = aBirth > 0.0 ? aBirth + .06 : .96;
-      float gather = smoothstep(.48, gatherEnd, t);
-      angle += delta*gather + (1.0-gather)*(.55 + seed)*(t-.48)*4.0;
-      radius = mix(radius, endRadius, gather);
-      vec3 cloud = vec3(radius*cos(angle), mix((seed-.5)*.18,aTarget.y,gather), radius*sin(angle));
-      if (aBirth > 0.0) {
-        float knot = smoothstep(.45,.61,t)*(1.0-smoothstep(aBirth,aBirth+.11,t));
-        float eddy = seed*31.4 + t*17.0;
-        cloud += knot * (.022+.079*fract(seed*31.7)) * vec3(cos(eddy), .48*sin(2.0*eddy), sin(eddy));
-      }
-      pos = mix(pos, cloud, eject);
-      float dust = smoothstep(.34,.48,t);
-      color = mix(color, mix(vec3(.45,.57,.98),vec3(1.,.60,.26),1.0-seed), dust);
-      alpha = mix(1.0, .12, collapse) + .42*eject;
-      alpha *= 1.0-smoothstep(aBirth > 0.0 ? aBirth : .82, aBirth > 0.0 ? aBirth+.135 : 1.0,t);
-    }
-    #endif
+    vec3 pos = position * mix(1.0, .002, collapse);
+    float spin = 2.0 * collapse * (1.0-length(position.xz));
+    pos.xz = mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*pos.xz;
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
     float size = aSize * mix(1.0, 0.82, collapse) * uScale / max(0.6, -mv.z);
     gl_PointSize = max(0.7, mix(size, min(size, 6.0 * uScale), uFocus));
-    vColor = color;
-    vAlpha = aAlpha * alpha;
+    vColor = aColor;
+    vAlpha = aAlpha * (1.0-smoothstep(.25,.35,t));
   }
 `
 
@@ -167,81 +129,12 @@ export function createGalaxy(canvas, opts = {}) {
   const beaconTheta = 2 * (TAU / ARMS) + SWIRL * Math.pow(beaconR, 0.62) + 0.06
   const beaconPos = new THREE.Vector3(beaconR * Math.cos(beaconTheta), 0.004, beaconR * Math.sin(beaconTheta))
 
-  // ── 重组靶图：以盘心为太阳，粒子最终落到这些位置 ────────────────────────
-  const boost = mobile ? 1.9 : 1
-  const orbitRs = BODIES
-    .filter((b) => b.visual.aAU > 0 && b.id !== 'moon')
-    .map((b) => SYSTEM_LAYOUT.orbitRadius(b.visual.aAU) * K)
-  const beltIn = SYSTEM_LAYOUT.orbitRadius(2.06) * K
-  const beltOut = SYSTEM_LAYOUT.orbitRadius(3.32) * K
-  const kupIn = SYSTEM_LAYOUT.orbitRadius(30) * K
-  const kupOut = SYSTEM_LAYOUT.orbitRadius(48) * K
-  const sunR = SYSTEM_LAYOUT.sunRadius * K
-
-  // 每颗行星在终点位置上的「光斑」：位置与尺寸都按系统场景算，
-  // 这样交接那一帧，光斑正好包住那颗行星。
-  const beads = BODIES
-    .filter((b) => b.visual.aAU > 0 && b.id !== 'moon')
-    .map((b, index) => {
-      const ang = SYSTEM_LAYOUT.startAngles[b.id] ?? 0
-      const orb = SYSTEM_LAYOUT.orbitRadius(b.visual.aAU) * K
-      return {
-        x: Math.cos(ang) * orb,
-        z: -Math.sin(ang) * orb,
-        birth: planetBirth(index),
-        rad: bodyRadius(b.visual.radiusKm, boost) * K * 1.28,
-      }
-    })
-
-  function solarTarget() {
-    const rr = Math.random()
-    if (rr < 0.08) {
-      // 太阳
-      const u = Math.pow(Math.random(), 2.2) * sunR * 0.92
-      const a = Math.random() * TAU
-      const b = Math.acos(2 * Math.random() - 1)
-      return [
-        u * Math.sin(b) * Math.cos(a),
-        u * Math.cos(b) * 0.34,
-        u * Math.sin(b) * Math.sin(a), SUN_BIRTH,
-      ]
-    }
-    if (rr < 0.24) {
-      // 行星光斑：这一团在画布交接时就是那颗行星
-      const bd = beads[(Math.random() * beads.length) | 0]
-      const u = Math.pow(Math.random(), 1.15) * bd.rad
-      const a = Math.random() * TAU
-      return [
-        bd.x + Math.cos(a) * u,
-        gauss() * bd.rad * 0.3,
-        bd.z + Math.sin(a) * u, bd.birth,
-      ]
-    }
-    if (rr < 0.66) {
-      const orb = orbitRs[(Math.random() * orbitRs.length) | 0]
-      const a = Math.random() * TAU
-      const rad = orb * (1 + gauss() * 0.004)
-      return [Math.cos(a) * rad, gauss() * 0.0012, -Math.sin(a) * rad]
-    }
-    if (rr < 0.86) {
-      const rad = beltIn + Math.random() * (beltOut - beltIn)
-      const a = Math.random() * TAU
-      return [Math.cos(a) * rad, gauss() * 0.0035, -Math.sin(a) * rad]
-    }
-    const rad = kupIn + Math.random() * (kupOut - kupIn)
-    const a = Math.random() * TAU
-    return [Math.cos(a) * rad, gauss() * 0.006, -Math.sin(a) * rad]
-  }
-
   // ── 星系粒子 ────────────────────────────────────────────────────────────
   const COUNT = mobile ? 70000 : 210000
   const pos = new Float32Array(COUNT * 3)
   const col = new Float32Array(COUNT * 3)
   const siz = new Float32Array(COUNT)
   const alp = new Float32Array(COUNT)
-  const tgt = new Float32Array(COUNT * 3)
-  const birth = new Float32Array(COUNT)
-  const dly = new Float32Array(COUNT)
 
   const C_WARM = new THREE.Color(0xfff6e4)
   const C_GOLD = new THREE.Color(0xffeecb)
@@ -323,12 +216,6 @@ export function createGalaxy(canvas, opts = {}) {
     siz[i] = size
     alp[i] = alpha
 
-    const t3 = solarTarget()
-    tgt[i * 3] = t3[0]
-    tgt[i * 3 + 1] = t3[1]
-    tgt[i * 3 + 2] = t3[2]
-    birth[i] = t3[3] ?? -1
-    dly[i] = Math.random()
   }
 
   const geo = new THREE.BufferGeometry()
@@ -336,12 +223,8 @@ export function createGalaxy(canvas, opts = {}) {
   geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3))
   geo.setAttribute('aSize', new THREE.BufferAttribute(siz, 1))
   geo.setAttribute('aAlpha', new THREE.BufferAttribute(alp, 1))
-  geo.setAttribute('aTarget', new THREE.BufferAttribute(tgt, 3))
-  geo.setAttribute('aBirth', new THREE.BufferAttribute(birth, 1))
-  geo.setAttribute('aDelay', new THREE.BufferAttribute(dly, 1))
 
   const mat = new THREE.ShaderMaterial({
-    defines: { FORMATION: 1 },
     uniforms: { uScale: { value: 1 }, uProgress: { value: 0 }, uFocus: { value: 0 } },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -393,8 +276,6 @@ export function createGalaxy(canvas, opts = {}) {
     dg.setAttribute('aColor', new THREE.BufferAttribute(c, 3))
     dg.setAttribute('aSize', new THREE.BufferAttribute(s, 1))
     dg.setAttribute('aAlpha', new THREE.BufferAttribute(a, 1))
-    dg.setAttribute('aTarget', dg.getAttribute('position'))
-    dg.setAttribute('aDelay', new THREE.BufferAttribute(new Float32Array(N), 1))
     const dust = new THREE.Points(dg, dustMat)
     dust.renderOrder = 2
     world.add(dust)
@@ -415,18 +296,6 @@ export function createGalaxy(canvas, opts = {}) {
   halo.scale.setScalar(2.9)
   halo.renderOrder = 3
   world.add(halo)
-
-  // 银心坍塌时的局部爆发辉光。
-  const flare = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: coreTex, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, opacity: 0 }),
-  )
-  const disk = accretionDisk()
-  world.add(disk)
-  const fragments = accretingFragments([{ x: 0, z: 0, rad: sunR, birth: SUN_BIRTH }, ...beads])
-  world.add(fragments.mesh)
-  flare.scale.setScalar(sunR * 16)
-  flare.renderOrder = 5
-  world.add(flare)
 
   // ── 星云薄雾 ────────────────────────────────────────────────────────────
   const mistTex = glowTexture('rgba(190,215,255,0.22)', 'rgba(120,170,255,0.10)')
@@ -473,8 +342,6 @@ export function createGalaxy(canvas, opts = {}) {
     bgGeo.setAttribute('aColor', new THREE.BufferAttribute(bgCol, 3))
     bgGeo.setAttribute('aSize', new THREE.BufferAttribute(bgSiz, 1))
     bgGeo.setAttribute('aAlpha', new THREE.BufferAttribute(bgAlp, 1))
-    bgGeo.setAttribute('aTarget', bgGeo.getAttribute('position'))
-    bgGeo.setAttribute('aDelay', new THREE.BufferAttribute(new Float32Array(BG), 1))
     bgStars = new THREE.Points(bgGeo, bgMat)
     scene.add(bgStars)
   }
@@ -654,7 +521,7 @@ export function createGalaxy(canvas, opts = {}) {
     const dist = SYSTEM_LAYOUT.fit(camera.aspect) * K
     const phi = SYSTEM_LAYOUT.phiFor(camera.aspect)
     // 在对数距离上取二次贝塞尔曲线。最近点处仍在转向，推进和拉远自然衔接。
-    const control = Math.min(warp.distance, dist) * 0.59
+    const control = Math.min(warp.distance, dist) * 0.16
     const remaining = 1 - travel
     const distance = Math.exp(remaining * remaining * Math.log(warp.distance)
       + 2 * remaining * travel * Math.log(control) + travel * travel * Math.log(dist))
@@ -681,15 +548,8 @@ export function createGalaxy(canvas, opts = {}) {
     for (const m of mists) m.sprite.material.opacity = m.baseOpacity * (1 - fade)
     beaconCore.material.opacity = warp.beacon * (1 - fade)
     beaconGlow.material.opacity = warp.glow * (1 - fade)
-    const burst = easeBetween(.307,.35,u) * (1 - easeBetween(.35,.46,u))
-    flare.material.opacity = burst * .94
-    flare.scale.setScalar(.12 + 2.15 * easeBetween(.32,.43,u))
-    disk.visible = u > .33 && u < .99
-    disk.material.uniforms.time.value = u
-    fragments.update(u)
-
     renderer.render(scene, camera)
-    if (u >= SUN_BIRTH) warp.paintSystem(easeBetween(SUN_BIRTH,.65,u), camera, u)
+    if (u >= FIRST_LIGHT) warp.paintSystem(easeBetween(FIRST_LIGHT,.36,u), camera, u)
     if (u === 1) {
       warp.finished = true
       warp.resolve(true)
@@ -713,12 +573,9 @@ export function createGalaxy(canvas, opts = {}) {
     setProgress(0)
     mat.uniforms.uFocus.value = 0
     dustMat.uniforms.uFocus.value = 0
-    disk.visible = false
-    fragments.mesh.visible = false
     dustMat.uniforms.uProgress.value = 0
     dustMat.uniforms.uFade.value = 0
     bgMat.uniforms.uFade.value = 0
-    flare.material.opacity = 0
     halo.material.opacity = 0.20
     for (const m of mists) m.sprite.material.opacity = m.baseOpacity
   }

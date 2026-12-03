@@ -1,98 +1,188 @@
 import * as THREE from '../assets/vendor/three.module.js'
 
-// 太阳先点火，行星从内向外依次吸积。时间均为整段动画的比例。
-export const SUN_BIRTH = 0.52
-export const GROWTH = 0.12
-export const planetBirth = (index) => 0.665 + index * 0.024
+export const FIRST_LIGHT = 0.325
+export const SUN_BIRTH = 0.51
+export const planetBirth = (index) => 0.67 + index * 0.022
+const ease = THREE.MathUtils.smootherstep
 
-// 每团碎块围绕自己的质心旋入，用同一批实例绘制所有团块。
-export function accretingFragments(sites) {
-  const geometry = new THREE.IcosahedronGeometry(1, 0)
-  const normals = geometry.getAttribute('normal')
-  const shades = new Float32Array(normals.count * 3)
-  for (let i = 0; i < normals.count; i++) {
-    const light = .55 + .45 * normals.getY(i)
-    shades.set([light, light, light], i * 3)
+// 按面心将最终球面切成相邻的区域。外表面保留原法线、UV 和三角形，裂面向内封口。
+// 各行星使用相同的球面拓扑，模板按单位半径保存。
+export function fractureTemplate(source, radius) {
+  const seeds = Array.from({ length: 14 }, (_, i) => {
+    const y = 1 - (i + 0.5) / 7
+    const a = i * 2.39996 + 0.12 * Math.sin(i)
+    return new THREE.Vector3(Math.cos(a) * Math.sqrt(1 - y * y), y, Math.sin(a) * Math.sqrt(1 - y * y))
+  })
+  const groups = seeds.map(() => [])
+  const pos = source.getAttribute('position'),
+    normal = source.getAttribute('normal'),
+    uv = source.getAttribute('uv')
+  const vertices = Array.from({ length: pos.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(pos, i).divideScalar(radius),
+  )
+  const keys = vertices.map((v) =>
+    v
+      .toArray()
+      .map((n) => Math.round(n * 1e5))
+      .join(','),
+  )
+  const index = source.index.array
+  const direction = new THREE.Vector3()
+  for (let i = 0; i < index.length; i += 3) {
+    const face = [index[i], index[i + 1], index[i + 2]]
+    direction.copy(vertices[face[0]]).add(vertices[face[1]]).add(vertices[face[2]])
+    let best = 0
+    for (let k = 1; k < seeds.length; k++) if (direction.dot(seeds[k]) > direction.dot(seeds[best])) best = k
+    groups[best].push(face)
   }
-  geometry.setAttribute('color', new THREE.BufferAttribute(shades, 3))
-  const fragments = sites.flatMap(site => Array.from({ length: 28 }, () => ({
-    site, phase: Math.random() * Math.PI * 2,
-    radius: .025 + Math.random() ** 1.3 * (.05 + site.rad * 1.8),
-    speed: 6 + Math.random() * 9, lift: (Math.random() - .5) * .065,
-    size: (.004 + site.rad * .26) * (.35 + Math.random()),
-  })))
-  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }), fragments.length)
-  mesh.frustumCulled = false
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-  mesh.visible = false
-  const palette = [0xffd399, 0xa56d51, 0xf6a368, 0xadb3c7, 0x977e72]
-  fragments.forEach((_, i) => mesh.setColorAt(i, new THREE.Color(palette[i % palette.length])))
-  const rock = new THREE.Object3D()
-  function update(t) {
-    mesh.visible = t > .43 && t < .99
-    if (!mesh.visible) return
-    const appear = THREE.MathUtils.smoothstep(t, .43, .55)
-    fragments.forEach(({ site, phase, radius, speed, lift, size }, i) => {
-      const inward = THREE.MathUtils.smoothstep(t, site.birth - .03, site.birth + .115)
-      const orbit = radius * (1 - inward)
-      const a = phase + speed * (t - .43) + inward * 1.8
-      rock.position.set(site.x + orbit * Math.cos(a), lift * (1 - inward), site.z + orbit * Math.sin(a))
-      rock.rotation.set(a, phase, a * .5)
-      const r = size * appear * (1 - inward)
-      rock.scale.set(r * 1.5, r * .78, r)
-      rock.updateMatrix()
-      mesh.setMatrixAt(i, rock.matrix)
-    })
-    mesh.instanceMatrix.needsUpdate = true
-  }
-  return { mesh, update }
+  return groups.map((faces, k) => {
+    const center = seeds[k].clone().multiplyScalar(0.82)
+    const xyz = [],
+      normals = [],
+      uvs = [],
+      edges = new Map()
+    function vertex(v, n, u, w) {
+      xyz.push(v.x - center.x, v.y - center.y, v.z - center.z)
+      normals.push(n.x, n.y, n.z)
+      uvs.push(u, w)
+    }
+    for (const face of faces) {
+      for (let j = 0; j < 3; j++) {
+        const a = face[j],
+          b = face[(j + 1) % 3]
+        vertex(vertices[a], direction.fromBufferAttribute(normal, a), uv.getX(a), uv.getY(a))
+        const key = [keys[a], keys[b]].sort().join('/')
+        if (edges.has(key)) edges.delete(key)
+        else edges.set(key, [a, b])
+      }
+    }
+    const surfaceCount = xyz.length / 3
+    const inner = center.clone().multiplyScalar(0.4)
+    for (const [a, b] of edges.values()) {
+      const cutNormal = new THREE.Vector3()
+        .subVectors(vertices[a], vertices[b])
+        .cross(direction.subVectors(inner, vertices[b]))
+        .normalize()
+      for (const v of [vertices[b], vertices[a], inner]) vertex(v, cutNormal, 0, 0)
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geometry.addGroup(0, surfaceCount, 0)
+    geometry.addGroup(surfaceCount, xyz.length / 3 - surfaceCount, 1)
+    return { geometry, center }
+  })
 }
 
-// 盘面的细丝和冲击波共用一个透明面，噪声坐标随半径错速旋转。
-export function accretionDisk() {
+export function planetFragments(body, template, tint) {
+  const group = new THREE.Group()
+  group.position.copy(body.tilt.position)
+  group.quaternion.copy(body.tilt.quaternion)
+  const interior = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(tint).multiplyScalar(0.48),
+    roughness: 1,
+  })
+  const pieces = template.map(({ geometry, center }, i) => {
+    const piece = new THREE.Mesh(geometry, [body.mat, interior])
+    piece.castShadow = piece.receiveShadow = true
+    group.add(piece)
+    return { piece, center, axis: new THREE.Vector3(Math.cos(i), 0.45, Math.sin(i)).normalize() }
+  })
+  body.holder.add(group)
+  group.visible = false
+  return (progress, appear) => {
+    group.visible = progress < 1 && appear > 0
+    if (!group.visible) return
+    const spread = 1 - progress
+    pieces.forEach(({ piece, center, axis }, i) => {
+      piece.position.copy(center).multiplyScalar(body.r * (1 + spread * (2 + 0.8 * Math.sin(i * 5.3))))
+      piece.position.applyAxisAngle(axis, spread * 0.8)
+      piece.quaternion.setFromAxisAngle(axis, spread * (1.3 + Math.sin(i)))
+      piece.scale.setScalar(body.r * appear)
+    })
+    // 和原球体自转轴对齐，合拢时纹理连续。
+    group.quaternion.copy(body.tilt.quaternion).multiply(body.mesh.quaternion)
+  }
+}
+
+// 在中央局部体积内沿视线积分消光和散射。中心光照随距离衰减，朝光源方向的
+// 光学厚度决定背光区；太阳长出后，仅积分太阳表面以前的气体。
+export function protosolarCloud(radius) {
+  const uniforms = {
+    eye: { value: new THREE.Vector3() },
+    clock: { value: 0 },
+    density: { value: 0 },
+    star: { value: 0 },
+    illumination: { value: 0 },
+  }
   const material = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
-    transparent: true, depthWrite: false, depthTest: false,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    vertexShader: `
-      varying vec2 point;
-      void main() {
-        point = position.xy;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE.BackSide,
+    vertexShader: `varying vec3 back;
+      void main(){back=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
-      varying vec2 point;
-      uniform float time;
-      float hash(vec2 p) {
-        vec3 q = fract(vec3(p.xyx) * .1031);
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
+      varying vec3 back;
+      uniform vec3 eye;
+      uniform float clock,density,star,illumination;
+      float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+      float noise(vec3 p){
+        vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1)),f.x),f.y),f.z);
       }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f*f*(3.0-2.0*f);
-        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
-                   mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+      float gas(vec3 p){
+        float r=length(p.xz), a=1.8*r-clock*2.7;
+        p.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
+        float n=.66*noise(p*5.6)+.34*noise(p*13.4+2.7);
+        float height=p.y+.08*(n-.5);
+        return (1.-smoothstep(.58,1.,r))*exp(-height*height*30.)*smoothstep(.08,.84,n)*density;
       }
-      void main() {
-        float r = length(point);
-        float front = smoothstep(.33, .61, time) * 1.65;
-        if (r > front + .09) discard;
-        float twist = 5.2*r - time*3.1/(.4+r);
-        vec2 uv = mat2(cos(twist), -sin(twist), sin(twist), cos(twist)) * point;
-        float gas = .55*noise(uv*4.5) + .30*noise(uv*13.0) + .15*noise(uv*37.0);
-        float filaments = .45 + .55*pow(.5+.5*cos(23.0*r+9.0*gas), 3.0);
-        float cloud = smoothstep(.14,.85,gas)*filaments*(1.0-smoothstep(.75,1.48,r));
-        cloud *= smoothstep(.35,.50,time)*(1.0-smoothstep(.65,.99,time));
-        cloud *= 1.0-smoothstep(front-.18,front+.02,r);
-        float wave = exp(-45.0*abs(r-front))*smoothstep(.33,.37,time)*(1.0-smoothstep(.41,.59,time));
-        vec3 tint = mix(vec3(1.,.43,.15), vec3(.37,.46,.96), smoothstep(.2,1.1,r+.4*gas));
-        gl_FragColor = vec4(tint*cloud + vec3(1.,.76,.48)*wave, 1.0);
+      void main(){
+        vec3 ray=normalize(back-eye);
+        float mid=-dot(eye,ray);
+        vec3 foot=eye+mid*ray;
+        float d2=dot(foot,foot);
+        if(d2>=1.)discard;
+        float halfChord=sqrt(1.-d2);
+        float begin=mid-halfChord,end=mid+halfChord;
+        if(d2<star*star)end=mid-sqrt(star*star-d2);
+        float stepLen=(end-begin)/28.;
+        float trans=1.;vec3 sum=vec3(0.);
+        for(int i=0;i<28;i++){
+          vec3 p=eye+ray*(begin+(float(i)+.5)*stepLen);
+          float d=gas(p);
+          float optical=gas(p*.52)*length(p)*2.5;
+          float light=illumination*exp(-optical)/(.16+dot(p,p)*3.);
+          float opacity=1.-exp(-d*stepLen*4.);
+          sum+=trans*opacity*(vec3(.064,.071,.085)+light*vec3(.88,.56,.32));
+          trans*=1.-opacity;
+        }
+        float alpha=1.-trans;if(alpha<.001)discard;
+        gl_FragColor=vec4(sum/alpha,alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   })
-  const disk = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), material)
-  disk.rotation.x = -Math.PI / 2
-  disk.renderOrder = 0
-  disk.visible = false
-  return disk
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material)
+  mesh.visible = false
+  mesh.renderOrder = 2
+  return {
+    mesh,
+    update(t, camera, solarRadius, light) {
+      mesh.visible = t > 0.41 && t < 0.71
+      if (!mesh.visible) return
+      const size = radius * (0.09 + 1.68 * ease(t, 0.41, 0.6))
+      mesh.scale.setScalar(size)
+      mesh.updateMatrixWorld()
+      mesh.worldToLocal(uniforms.eye.value.copy(camera.position))
+      uniforms.clock.value = t
+      uniforms.density.value = ease(t, 0.41, 0.5) * (1 - ease(t, 0.57, 0.71))
+      uniforms.illumination.value = light
+      uniforms.star.value = solarRadius / size
+    },
+  }
 }

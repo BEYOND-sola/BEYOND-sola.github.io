@@ -1,7 +1,7 @@
 // 太阳系。轨道与半径都做过对数压缩——真实比例下，水星只是一个点，海王星在屏幕外。
 import * as THREE from '../assets/vendor/three.module.js'
 import { BODIES, BY_ID } from './bodies.js'
-import { SUN_BIRTH, planetBirth, GROWTH } from './formation.js'
+import { FIRST_LIGHT, SUN_BIRTH, planetBirth, fractureTemplate, planetFragments, protosolarCloud } from './formation.js'
 
 const TAU = Math.PI * 2
 const DEG = Math.PI / 180
@@ -86,6 +86,9 @@ export function createSystem(canvas, ui, opts = {}) {
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.setClearColor(0x000000, 0)
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
 
   const scene = new THREE.Scene()
@@ -93,8 +96,15 @@ export function createSystem(canvas, ui, opts = {}) {
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 900)
 
-  scene.add(new THREE.AmbientLight(0x3a4762, 0.5))
-  scene.add(new THREE.PointLight(0xfff0d8, 5.4, 0, 0))
+  scene.add(new THREE.AmbientLight(0x8290a3, .65))
+  const sunlight = new THREE.PointLight(0xfff0d8, 1650, 0, 2)
+  sunlight.castShadow = true
+  sunlight.shadow.mapSize.set(512, 512)
+  sunlight.shadow.camera.near = 1
+  sunlight.shadow.camera.far = 100
+  sunlight.shadow.bias = -.0003
+  sunlight.shadow.normalBias = .018
+  scene.add(sunlight)
 
   const loader = new THREE.TextureLoader()
   const texCache = new Map()
@@ -176,9 +186,18 @@ export function createSystem(canvas, ui, opts = {}) {
       transparent: true, opacity: [0.85, 0.42, 0.16, 0.07][i],
     }))
     sp.scale.setScalar(SUN_R * mult)
+    sp.renderOrder = 3
     sunGroup.add(sp)
     return sp
   })
+  const seed = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: coronaTex, color: 0xfff4d7, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }))
+  seed.visible = false
+  scene.add(seed)
+  const cloud = protosolarCloud(SUN_R)
+  scene.add(cloud.mesh)
 
   // ── 行星 ────────────────────────────────────────────────────────────────
   const bodies = []
@@ -213,12 +232,13 @@ export function createSystem(canvas, ui, opts = {}) {
     holder.add(tilt)
 
     const mat = new THREE.MeshStandardMaterial({
-      color: TINT[data.id] || 0xaaaaaa,
+      color: 0xffffff,
       map: texture(TEX[data.id]),
       roughness: 1,
       metalness: 0,
     })
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 56, 36), mat)
+    mesh.castShadow = mesh.receiveShadow = true
     mesh.userData.id = data.id
     tilt.add(mesh)
 
@@ -245,14 +265,16 @@ export function createSystem(canvas, ui, opts = {}) {
         p.fromBufferAttribute(pos, i)
         uv.setXY(i, (p.length() - inner) / (outer - inner), 0.5)
       }
-      const rmat = new THREE.MeshBasicMaterial({
+      const rmat = new THREE.MeshStandardMaterial({
         map: texture(v.ring.texture),
         transparent: true,
         opacity: v.ring.opacity ?? 0.92,
         side: THREE.DoubleSide,
+        alphaTest: .12, roughness: 1,
         depthWrite: false,
       })
       const ring = new THREE.Mesh(rg, rmat)
+      ring.castShadow = ring.receiveShadow = true
       ring.rotation.x = -Math.PI / 2
       tilt.add(ring)
     }
@@ -276,6 +298,7 @@ export function createSystem(canvas, ui, opts = {}) {
         new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 1 }),
       )
       moonPivot.add(mm)
+      mm.castShadow = mm.receiveShadow = true
       moons.push({ mesh: mm, r: r * (1.35 + i * 0.26), a: Math.random() * TAU, w: 0.5 + Math.random() * 0.7 })
     }
 
@@ -293,6 +316,7 @@ export function createSystem(canvas, ui, opts = {}) {
     new THREE.MeshStandardMaterial({ map: texture(TEX.moon), color: 0xd8d4cc, roughness: 1 }),
   )
   moonMesh.userData.id = 'moon'
+  moonMesh.castShadow = moonMesh.receiveShadow = true
   const moonPivot = new THREE.Group()
   earth.tilt.add(moonPivot)
   moonPivot.add(moonMesh)
@@ -658,23 +682,34 @@ export function createSystem(canvas, ui, opts = {}) {
   }
 
   let forming = false
+  const template = fractureTemplate(bodies[0].mesh.geometry, bodies[0].r)
+  const fragments = bodies.map(body => planetFragments(body, template, TINT[body.data.id]))
   function showFormation(time) {
     forming = time < 1
-    const solarGrowth = THREE.MathUtils.smoothstep(time, SUN_BIRTH, SUN_BIRTH + GROWTH)
+    const solarGrowth = THREE.MathUtils.smootherstep(time, SUN_BIRTH, .68)
+    const ignition = THREE.MathUtils.smoothstep(time, FIRST_LIGHT, .385)
+    const power = ignition * (.40 + .60 * solarGrowth)
+    sunlight.intensity = 1650 * power
+    seed.visible = time >= FIRST_LIGHT && time < .59
+    seed.scale.setScalar(SUN_R * (.4 + 1.05 * ignition))
+    seed.material.opacity = ignition * (1 - THREE.MathUtils.smoothstep(time, SUN_BIRTH, .59))
+    cloud.update(time, camera, SUN_R * solarGrowth, power)
     sunGroup.visible = solarGrowth > 0
     sunGroup.scale.setScalar(solarGrowth)
     bodies.forEach((body, index) => {
       const start = planetBirth(index)
-      const growth = THREE.MathUtils.smoothstep(time, start, start + GROWTH)
-      body.holder.visible = growth > 0
-      body.tilt.scale.setScalar(growth)
+      const growth = THREE.MathUtils.smootherstep(time, start, start + .145)
+      const appear = THREE.MathUtils.smoothstep(time, start - .065, start + .015)
+      body.holder.visible = appear > 0
+      body.mesh.visible = growth === 1
+      body.tilt.scale.setScalar(THREE.MathUtils.smoothstep(growth, .72, 1))
+      fragments[index](growth, appear)
       body.orbit.m.opacity = .15 * growth
     })
     for (const belt of belts) belt.material.opacity = belt.opacity * THREE.MathUtils.smoothstep(time, .83, 1)
   }
 
   function paintWarpFrame(galaxyCamera, time = 1) {
-    showFormation(time)
     state.phi = SYSTEM_LAYOUT.phiFor(camera.aspect)
     if (galaxyCamera) {
       camera.position.copy(galaxyCamera.position).divideScalar(SYSTEM_LAYOUT.scale)
@@ -684,6 +719,7 @@ export function createSystem(canvas, ui, opts = {}) {
     } else {
       updateCamera()
     }
+    showFormation(time)
     renderer.render(scene, camera)
   }
 
