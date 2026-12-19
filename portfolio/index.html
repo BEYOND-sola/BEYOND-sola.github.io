@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#070b12">
+  <meta name="description" content="BEYOND 的个人主页。探索重邮天协交互星图、Codex Wallpaper Engine 和星轨网页实验。">
+  <meta property="og:title" content="BEYOND · 开发者与天文爱好者">
+  <meta property="og:description" content="从交互星图到动态壁纸，我的 GitHub 项目与视觉实验。">
+  <meta property="og:image" content="https://beyond-sola.github.io/portfolio/assets/horizon.jpg">
+  <meta property="og:url" content="https://beyond-sola.github.io/portfolio/">
+  <title>BEYOND · 个人主页</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" href="assets/zalando-expanded.woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/horizon.jpg">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 .7C5.65.7.5 5.85.5 12.2c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2.14c-3.2.69-3.87-1.35-3.87-1.35-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.95.1-.74.4-1.25.74-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11.1 11.1 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04a4.46 4.46 0 0 1 1.19 3.09c0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.14c0 .31.21.67.79.56a11.51 11.51 0 0 0 7.85-10.91C23.5 5.85 18.35.7 12 .7Z"/>
+    </symbol>
+    <symbol id="tiles" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" d="M3.5 3.5h6v6h-6zM14.5 3.5h6v6h-6zM3.5 14.5h6v6h-6zM14.5 14.5h6v6h-6z"/>
+    </symbol>
+    <symbol id="plus" viewBox="0 0 24 24">
+      <path d="M4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.6"/>
+    </symbol>
+    <symbol id="step" viewBox="0 0 24 24">
+      <path d="m14 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="volume" viewBox="0 0 24 24">
+      <path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8M21 9.5v5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"/>
+    </symbol>
+  </svg>
+
+  <header class="mast">
+    <div class="bar">
+      <a class="brand" href="#home" aria-label="BEYOND">
+        <img src="assets/mark.svg" alt="" width="43" height="43">BEYOND
+      </a>
+      <nav aria-label="主导航" data-label="nav">
+        <a href="#home" aria-current="location" data-i="home">首页</a>
+        <a href="#projects" data-i="projects">项目</a>
+        <a href="#about" data-i="about">关于我</a>
+      </nav>
+      <div class="utilities">
+        <button type="button" id="sound" aria-pressed="false" data-label="sound" aria-label="播放环境音">
+          <svg aria-hidden="true"><use href="#volume"/></svg><span data-i="audio">环境音</span>
+        </button>
+        <button type="button" class="language" lang="en" aria-label="Switch to English">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="home" aria-labelledby="title">
+      <div class="scenery" aria-hidden="true">
+        <img class="frame current" src="assets/horizon.jpg" fetchpriority="high" alt="">
+        <img class="frame" data-src="assets/orbit.jpg" alt="">
+        <img class="frame" data-src="assets/dust.jpg" alt="">
+        <canvas id="air"></canvas>
+      </div>
+      <div class="intro wrap">
+        <p class="introline"><span></span>HELLO, I'M</p>
+        <h1 id="title">BEYOND</h1>
+        <p class="roles"><span data-i="dev">开发者</span><i></i><span data-i="astro">天文爱好者</span></p>
+        <div class="actions">
+          <a class="btn primary" href="#projects"><svg aria-hidden="true"><use href="#tiles"/></svg><span data-i="explore">探索项目</span></a>
+          <a class="btn secondary" href="https://github.com/BEYOND-sola" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#github"/></svg><span data-i="profile">GitHub 主页</span></a>
+        </div>
+      </div>
+      <div class="herofoot wrap">
+        <a href="#projects" class="scroll"><i aria-hidden="true"></i><span data-i="scroll">向下滚动</span></a>
+        <div class="reel" role="group" aria-label="切换背景场景" data-label="scenes">
+          <span class="scene-title" role="status">冰原曙光</span>
+          <div class="meter" aria-hidden="true"><b></b><b></b><b></b></div>
+          <div class="stepper">
+            <button data-label="prev" aria-label="上一幕" id="prev"><svg aria-hidden="true"><use href="#step"/></svg></button>
+            <button data-label="next" aria-label="下一幕" id="next"><svg aria-hidden="true"><use href="#step"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="work wrap" id="projects" aria-labelledby="projects-title">
+      <div class="heading">
+        <h2 id="projects-title" data-i="chosen">精选项目</h2>
+        <a class="all" href="https://github.com/BEYOND-sola?tab=repositories" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#github"/></svg><span data-i="all">全部仓库</span></a>
+      </div>
+      <div class="grid">
+        <article>
+          <div class="visual"><img src="assets/galaxy.jpg" loading="lazy" alt="" width="1680" height="945"></div>
+          <p class="tech">Three.js <i></i> WebGL</p>
+          <h3><button class="open" data-project="astro" aria-haspopup="dialog"><span data-i="astroTitle">重邮天协</span><svg aria-hidden="true"><use href="#plus"/></svg></button></h3>
+          <p class="summary" data-i="astroDesc">在银河旋臂里找到太阳，飞入太阳系，再选一颗行星近距离观察。</p>
+        </article>
+        <article>
+          <div class="visual wallpaper">
+            <img src="assets/orbit.jpg" alt="" loading="lazy" width="1774" height="887">
+            <div class="desktop-mark" aria-hidden="true"><div class="window"><i></i><i></i><i></i></div><span></span></div>
+          </div>
+          <p class="tech">C# <i></i> Direct3D 11 <i></i> WPF</p>
+          <h3><button class="open" data-project="wallpaper" aria-haspopup="dialog"><span>Codex Wallpaper Engine</span><svg aria-hidden="true"><use href="#plus"/></svg></button></h3>
+          <p class="summary" data-i="wallDesc">把 Steam 动态壁纸带进 Windows 版 Codex，随时预览、切换或定时轮换。</p>
+        </article>
+        <article>
+          <div class="visual trails"><canvas id="trails" aria-hidden="true"></canvas></div>
+          <p class="tech">HTML <i></i> CSS <i></i> Canvas</p>
+          <h3><button class="open" data-project="love" aria-haspopup="dialog"><span>All-for-love</span><svg aria-hidden="true"><use href="#plus"/></svg></button></h3>
+          <p class="summary" data-i="loveDesc">一次个人主页实验。用 Canvas 绘制流动的星轨，串起自我介绍、技能和站点导航。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="bio" id="about" aria-labelledby="about-title">
+      <div class="wrap">
+        <h2 id="about-title" data-i="about">关于我</h2>
+        <p class="name">BEYOND <a href="https://github.com/BEYOND-sola" target="_blank" rel="noopener">@BEYOND-sola</a></p>
+        <p data-i="bio1">我喜欢天文，也喜欢写代码。做重邮天协网站时，我想让人从一整片银河出发，最后能停在一颗行星面前，看清它的明暗交界。</p>
+        <p data-i="bio2">平时我用 JavaScript 和 WebGL 做网页交互，也用 C# 写 Windows 桌面工具。最近的一个项目，是让写代码的窗口也能播放我喜欢的动态壁纸。</p>
+        <a class="btn secondary" href="https://github.com/BEYOND-sola" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#github"/></svg><span data-i="profile">GitHub 主页</span></a>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap"><span>© BEYOND</span><a href="#home" data-i="top">返回顶部</a></div>
+  </footer>
+
+  <dialog id="project" aria-labelledby="detailTitle">
+    <button type="button" class="dismiss" data-label="close" aria-label="关闭"><svg aria-hidden="true"><use href="#plus"/></svg></button>
+    <div class="detail-image"></div>
+    <div class="detail-copy">
+      <p class="tech"></p>
+      <h2 id="detailTitle"></h2>
+      <p class="detail-text"></p>
+      <div class="actions">
+        <a class="btn primary visit" target="_blank" rel="noopener"></a>
+        <a class="btn secondary repo" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#github"/></svg><span data-i="code">查看源码</span></a>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
